@@ -377,6 +377,8 @@ export type Database = {
       }
       products: {
         Row: {
+          tilda_uid: string | null
+          tilda_gallery_hash: string | null
           article: string | null
           category: Database["public"]["Enums"]["product_category"] | null
           category_id: string | null
@@ -394,6 +396,8 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
+          tilda_uid?: string | null
+          tilda_gallery_hash?: string | null
           article?: string | null
           category?: Database["public"]["Enums"]["product_category"] | null
           category_id?: string | null
@@ -411,6 +415,8 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          tilda_uid?: string | null
+          tilda_gallery_hash?: string | null
           article?: string | null
           category?: Database["public"]["Enums"]["product_category"] | null
           category_id?: string | null

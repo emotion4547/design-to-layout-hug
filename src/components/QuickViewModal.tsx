@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { productGallery, productImage, fallbackToOriginal } from '@/lib/productImage';
 import { reachGoal, GOALS } from '@/lib/metrika';
 import { RichText } from '@/components/RichText';
 import { stripHtml } from '@/lib/plainText.mjs';
@@ -65,7 +66,9 @@ export const QuickViewModal = ({ productId, open, onOpenChange }: QuickViewModal
     });
   };
 
-  const images = product?.images?.length ? product.images : [product?.image_url];
+  const images = productGallery(product?.image_url, product?.images);
+  const activeImage = images[currentImageIndex] || images[0];
+  useEffect(() => setCurrentImageIndex(0), [productId, open]);
   const isLiked = product ? isFavorite(product.id) : false;
 
   const nextImage = () => {
@@ -102,7 +105,9 @@ export const QuickViewModal = ({ productId, open, onOpenChange }: QuickViewModal
             {/* Image Section */}
             <div className="relative aspect-square bg-secondary">
               <img
-                src={images[currentImageIndex] || ''}
+                key={activeImage}
+                src={productImage(activeImage, 800)}
+                onError={fallbackToOriginal(activeImage)}
                 alt={product.name}
                 className="w-full h-full object-cover"
               />
@@ -112,25 +117,28 @@ export const QuickViewModal = ({ productId, open, onOpenChange }: QuickViewModal
                 <>
                   <button
                     onClick={prevImage}
+                    aria-label="Предыдущее фото"
                     className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-background/80 backdrop-blur-sm hover:bg-background transition-colors"
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
                   <button
                     onClick={nextImage}
+                    aria-label="Следующее фото"
                     className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-background/80 backdrop-blur-sm hover:bg-background transition-colors"
                   >
                     <ChevronRight className="h-5 w-5" />
                   </button>
                   
                   {/* Dots */}
-                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
+                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex max-w-[90%] gap-2 overflow-x-auto">
                     {images.map((_, index) => (
                       <button
                         key={index}
                         onClick={() => setCurrentImageIndex(index)}
+                        aria-label={`Фото ${index + 1}`}
                         className={cn(
-                          "w-2 h-2 rounded-full transition-colors",
+                          "w-2 h-2 shrink-0 rounded-full transition-colors",
                           index === currentImageIndex ? "bg-foreground" : "bg-foreground/30"
                         )}
                       />

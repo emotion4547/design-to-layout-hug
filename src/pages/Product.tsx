@@ -1,7 +1,7 @@
 import { reachGoal, GOALS } from '@/lib/metrika';
 import { ProductReviews } from '@/components/ProductReviews';
 import { useProductReviews } from '@/hooks/useReviews';
-import { productImage, productSrcSet, fallbackToOriginal } from '@/lib/productImage';
+import { productGallery, productImage, productSrcSet, fallbackToOriginal } from '@/lib/productImage';
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { PageLayout } from '@/components/PageLayout';
@@ -103,6 +103,7 @@ const Product = () => {
 
   // Просмотр карточки — первый шаг воронки.
   useEffect(() => {
+    setSelectedImage(0);
     if (product?.id) reachGoal(GOALS.viewProduct, { product_id: product.id });
   }, [product?.id]);
   const ratingAvg =
@@ -110,19 +111,6 @@ const Product = () => {
 
   const formatPrice = (price: number) => {
     return new Intl.NumberFormat('ru-RU').format(price);
-  };
-
-  const getProductImage = (imageUrl: string | null) => {
-    if (!imageUrl) return bouquet1;
-    return fallbackImages[imageUrl] || imageUrl;
-  };
-
-  const getProductImages = () => {
-    if (!product) return [bouquet1];
-    if (product.images && product.images.length > 0) {
-      return product.images.map(img => fallbackImages[img] || img);
-    }
-    return [getProductImage(product.image_url)];
   };
 
   if (isLoading) {
@@ -148,7 +136,10 @@ const Product = () => {
     );
   }
 
-  const productImages = getProductImages();
+  const productImages = productGallery(product.image_url, product.images)
+    .map(url => fallbackImages[url] || url);
+  if (!productImages.length) productImages.push(bouquet1);
+  const activeImage = productImages[selectedImage] || productImages[0];
 
   const toggleAddon = (addonId: string) => {
     setSelectedAddons(prev => 
@@ -237,16 +228,16 @@ const Product = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-12">
             {/* Image Gallery */}
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               {/* Main Image */}
               <div className="relative aspect-square rounded-2xl overflow-hidden bg-secondary">
                 <img
-                  src={productImage(productImages[selectedImage], 800)}
-                  srcSet={productSrcSet(productImages[selectedImage])}
-                  onError={fallbackToOriginal(productImages[selectedImage])}
+                  src={productImage(activeImage, 800)}
+                  srcSet={productSrcSet(activeImage)}
+                  onError={fallbackToOriginal(activeImage)}
                   // Без key при смене фото браузер переиспользует тот же <img>,
                   // и метка «уже переключён на исходник» осталась бы от прошлого.
-                  key={productImages[selectedImage]}
+                  key={activeImage}
                   sizes="(max-width: 1024px) 100vw, 600px"
                   alt={product.name}
                   fetchPriority="high"
@@ -268,13 +259,14 @@ const Product = () => {
 
               {/* Thumbnails */}
               {productImages.length > 1 && (
-                <div className="flex gap-3">
+                <div className="flex gap-3 overflow-x-auto pb-2">
                   {productImages.map((image, index) => (
                     <button
-                      key={index}
+                      key={image}
+                      aria-pressed={image === activeImage}
                       onClick={() => setSelectedImage(index)}
                       className={cn(
-                        "w-20 h-20 rounded-2xl overflow-hidden border-2 transition-all",
+                        "h-20 w-20 shrink-0 rounded-2xl overflow-hidden border-2 transition-all",
                         selectedImage === index 
                           ? "border-primary" 
                           : "border-transparent hover:border-border"

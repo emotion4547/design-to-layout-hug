@@ -2,6 +2,8 @@ import { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
 import { parseProductRows } from '@/lib/productImport';
+import { productGallery } from '@/lib/productImage';
+import { galleryHash, loadTildaGalleries } from '@/lib/tildaGallery';
 import { canHaveVariants, hasVariants, makeVariants, makeVariantsQuietly } from '@/lib/imageVariants';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -140,7 +142,7 @@ const AdminProducts = () => {
       price: product.price,
       old_price: product.old_price,
       image_url: product.image_url,
-      images: product.images || [],
+      images: productGallery(product.image_url, product.images),
       category_id: (product as any).category_id || '',
       article: product.article || '',
       size: product.size || '',
@@ -198,7 +200,7 @@ const AdminProducts = () => {
       'Размер': product.size || '',
       'В наличии': product.in_stock ? 'Да' : 'Нет',
       'Изображение': product.image_url || '',
-      'Галерея': product.images?.join(', ') || '',
+      'Галерея': productGallery(product.image_url, product.images).slice(1).join(', '),
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(exportData);
@@ -293,7 +295,9 @@ const AdminProducts = () => {
 
     try {
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data);
+      const workbook = /\.csv$/i.test(file.name)
+        ? XLSX.read(new TextDecoder().decode(data), { type: 'string', raw: true })
+        : XLSX.read(data);
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
       const jsonData = XLSX.utils.sheet_to_json(worksheet) as Record<string, unknown>[];
 
@@ -323,6 +327,12 @@ const AdminProducts = () => {
       const newCategories: string[] = [];
       let rehosted = 0;
       let lightened = 0;
+      const byUid = new Map((products ?? []).filter(p => p.tilda_uid).map(p => [p.tilda_uid, p]));
+      const galleries = parsed.some(item => item.tildaUid)
+        ? await loadTildaGalleries().catch(() => new Map<string, string[]>())
+        : new Map<string, string[]>();
+      let incomplete = 0;
+      let unchanged = 0;
 
       // Справочник категорий по имени — чтобы не перебирать список на каждой строке.
       const byName = new Map(
@@ -330,6 +340,45 @@ const AdminProducts = () => {
       );
 
       for (const item of parsed) {
+        const existing = item.id
+          ? products?.find(p => p.id === item.id)
+          : byUid.get(item.tildaUid);
+        const source = galleries.get(item.tildaUid);
+        if (item.tildaUid && !source?.length && !item.images.length) incomplete++;
+        const urls = productGallery(item.image_url, [...(source ?? []), ...item.images]);
+        const hash = source?.length ? await galleryHash(urls) : undefined;
+        if (hash && existing?.tilda_gallery_hash === hash) {
+          unchanged++;
+          continue;
+        }
+        const productId = existing?.id ?? crypto.randomUUID();
+        const photos: string[] = [];
+        for (const url of urls) {
+          const local = await rehostImage(url, productId);
+          if (local !== url) rehosted++;
+          if (!photos.includes(local)) photos.push(local);
+        }
+        // В выгрузке Tilda нет ручных правок менеджера. Дополняем галерею,
+        // сохраняя текущую обложку, локальные фото, цену и категорию.
+        const previous = productGallery(existing?.image_url, existing?.images);
+        const gallery = existing && item.tildaUid
+          ? productGallery(existing.image_url, [...previous, ...photos])
+          : photos.length ? photos : previous;
+        const external = photos.some(url => url.startsWith('https://static.tildacdn.com/'));
+        const imageFields = {
+          image_url: gallery[0] || '/placeholder.svg',
+          images: gallery,
+          tilda_gallery_hash: external ? null : hash,
+        };
+        for (const url of photos) {
+          if (!previous.includes(url) && canHaveVariants(url) && await makeVariantsQuietly(url)) lightened++;
+        }
+        if (existing && item.tildaUid) {
+          const { error } = await supabase.from('products').update(imageFields).eq('id', existing.id);
+          if (error) errors++;
+          else updated++;
+          continue;
+        }
         let categoryId = item.categoryId;
 
         if (!categoryId && item.categoryName) {
@@ -365,47 +414,24 @@ const AdminProducts = () => {
           article: item.article,
           size: item.size,
           in_stock: item.in_stock,
-          image_url: item.image_url || '/placeholder.svg',
-          images: item.images,
+          ...imageFields,
+          tilda_uid: item.tildaUid,
         };
 
         try {
-          let productId = item.id;
-
-          if (item.id && products?.some((pr) => pr.id === item.id)) {
-            const { error } = await supabase.from('products').update(fields).eq('id', item.id);
+          if (existing) {
+            const { error } = await supabase.from('products').update(fields).eq('id', existing.id);
             if (error) throw error;
             updated++;
           } else {
             const { data: inserted, error } = await supabase
               .from('products')
-              .insert(fields)
-              .select('id')
+              .insert({ ...fields, id: productId })
+              .select('*')
               .single();
             if (error) throw error;
-            productId = inserted?.id;
+            if (item.tildaUid) byUid.set(item.tildaUid, inserted);
             created++;
-          }
-
-          // Картинки переносим после записи: нужен id товара, чтобы разложить
-          // файлы по папкам, и незачем качать их для строки, которая не легла.
-          if (productId) {
-            const mainUrl = await rehostImage(fields.image_url, productId);
-            const gallery = [];
-            for (const g of fields.images) gallery.push(await rehostImage(g, productId));
-
-            if (mainUrl !== fields.image_url || gallery.join() !== fields.images.join()) {
-              await supabase
-                .from('products')
-                .update({ image_url: mainUrl, images: gallery })
-                .eq('id', productId);
-              rehosted++;
-            }
-
-            // Облегчённые копии — после переноса: их делают из файла в нашем хранилище.
-            for (const u of [mainUrl, ...gallery]) {
-              if (canHaveVariants(u) && (await makeVariantsQuietly(u))) lightened++;
-            }
           }
         } catch (err) {
           console.error('Error importing product:', err);
@@ -414,8 +440,12 @@ const AdminProducts = () => {
       }
 
       queryClient.invalidateQueries({ queryKey: ['admin', 'products'] });
+      queryClient.invalidateQueries({ queryKey: ['product'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       
       const parts = [`Создано: ${created}`, `обновлено: ${updated}`];
+      if (unchanged) parts.push(`без изменений: ${unchanged}`);
+      if (incomplete) parts.push(`галереи Tilda недоступны у ${incomplete} товаров, использованы фото из файла`);
       if (errors) parts.push(`ошибок: ${errors}`);
       if (skipped.length) parts.push(`пропущено строк: ${skipped.length}`);
       if (newCategories.length) parts.push(`новых категорий: ${newCategories.join(', ')}`);
@@ -493,21 +523,21 @@ const AdminProducts = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".xlsx,.xls"
+            accept=".xlsx,.xls,.csv"
             onChange={handleImport}
             className="hidden"
           />
           <Button 
             variant="outline" 
             onClick={() => fileInputRef.current?.click()}
-            disabled={isImporting}
+            disabled={isImporting || isLoading}
           >
             {isImporting ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
             ) : (
               <Upload className="h-4 w-4 mr-2" />
             )}
-            Импорт Excel
+            Импорт Excel / CSV
           </Button>
 
           {/* Add Product Dialog */}
@@ -610,11 +640,11 @@ const AdminProducts = () => {
                     onChange={(urls) => setFormData({ 
                       ...formData, 
                       images: urls,
-                      image_url: urls[0] || formData.image_url || ''
+                      image_url: urls[0] || ''
                     })}
                     folder="products"
                     label="Галерея изображений"
-                    maxImages={8}
+                    maxImages={30}
                   />
                 </div>
                 <div className="col-span-2 flex items-center gap-2">

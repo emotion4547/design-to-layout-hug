@@ -16,6 +16,8 @@ export type ProductCategory =
   | 'toys';
 
 export interface Product {
+  tilda_uid?: string | null;
+  tilda_gallery_hash?: string | null;
   id: string;
   name: string;
   description: string | null;

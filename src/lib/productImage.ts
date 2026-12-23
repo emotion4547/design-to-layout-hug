@@ -12,6 +12,13 @@
 const STORAGE_MARK = '/storage/v1/object/public/images/';
 const WIDTHS = [400, 800] as const;
 
+// В старых записях обложка иногда дублируется в галерее, иногда хранится отдельно.
+export function productGallery(cover?: string | null, images?: string[] | null): string[] {
+  const urls = [cover, ...(images ?? [])].map(url => url?.trim()).filter(Boolean);
+  const photos = [...new Set(urls)].filter(url => url !== '/placeholder.svg');
+  return photos.length ? photos : urls.slice(0, 1);
+}
+
 type Width = (typeof WIDTHS)[number];
 
 /** Есть ли у этого адреса заготовленные варианты. */

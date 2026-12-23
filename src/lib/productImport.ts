@@ -10,6 +10,7 @@
 export interface ImportedProduct {
   /** Заполнен, если в файле была колонка ID — тогда товар обновляется. */
   id?: string;
+  tildaUid?: string;
   name: string;
   description: string | null;
   price: number;
@@ -34,6 +35,7 @@ export interface ParseResult {
 
 const ALIASES: Record<string, string[]> = {
   id: ['id', 'ид'],
+  tildaUid: ['tilda uid'],
   name: ['название', 'наименование', 'title', 'name'],
   description: ['описание', 'description', 'text'],
   price: ['цена', 'price'],
@@ -43,8 +45,8 @@ const ALIASES: Record<string, string[]> = {
   article: ['артикул', 'sku', 'article'],
   size: ['размер', 'size'],
   in_stock: ['в наличии', 'quantity', 'in stock'],
-  image_url: ['изображение', 'photo', 'image', 'картинка'],
-  images: ['галерея', 'gallery', 'images'],
+  image_url: ['изображение', 'фото', 'photo', 'image', 'картинка'],
+  images: ['галерея', 'gallery', 'images', 'photos', 'фотографии'],
 };
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -90,7 +92,7 @@ const str = (v: unknown): string => (v === null || v === undefined ? '' : String
 /** Ссылки на картинки в одной ячейке разделяют по-разному. */
 function splitUrls(v: unknown): string[] {
   return str(v)
-    .split(/[\s,;\n]+/)
+    .split(/[\s|]+|[,;](?=\s*(?:https?:\/\/|\/|$))/i)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -116,6 +118,7 @@ export function parseProductRows(rows: Record<string, unknown>[]): ParseResult {
   // sheet_to_json отдаёт только непустые колонки, поэтому собираем ключи со всех строк.
   const headers = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
   const { map, unknown } = buildMap(headers, rows);
+  const photoHeaders = headers.filter(h => /^(?:фото|изображение|photo|image)[ _-]*\d+$/i.test(h.trim()));
 
   rows.forEach((row, i) => {
     const excelRow = i + 2; // +1 за заголовок, +1 потому что в Excel строки с единицы
@@ -135,11 +138,15 @@ export function parseProductRows(rows: Record<string, unknown>[]): ParseResult {
 
     const description = str(get('description'));
 
-    const gallery = splitUrls(get('images'));
-    const photos = splitUrls(get('image_url'));
+    const photos = [...new Set([
+      ...splitUrls(get('image_url')),
+      ...photoHeaders.flatMap(h => splitUrls(row[h])),
+      ...splitUrls(get('images')),
+    ])];
 
     products.push({
       id: str(get('id')) || undefined,
+      tildaUid: str(get('tildaUid')) || undefined,
       name,
       description: description || null,
       price,
@@ -150,10 +157,10 @@ export function parseProductRows(rows: Record<string, unknown>[]): ParseResult {
       size: str(get('size')) || null,
       in_stock: toStock(get('in_stock')),
       // Первая ссылка — главная картинка, остальные уходят в галерею.
-      image_url: photos[0] ?? gallery[0] ?? '',
-      images: [...photos.slice(1), ...gallery].filter((u) => u !== photos[0]),
+      image_url: photos[0] ?? '',
+      images: photos.slice(1),
     });
   });
 
-  return { products, skipped, unknownColumns: unknown };
+  return { products, skipped, unknownColumns: unknown.filter(h => !photoHeaders.includes(h)) };
 }
