@@ -308,6 +308,7 @@ export type Database = {
       }
       orders: {
         Row: {
+          direct_campaign: string | null
           card_text: string | null
           comment: string | null
           created_at: string | null
@@ -330,6 +331,7 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
+          direct_campaign?: string | null
           card_text?: string | null
           comment?: string | null
           created_at?: string | null
@@ -352,6 +354,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          direct_campaign?: string | null
           card_text?: string | null
           comment?: string | null
           created_at?: string | null

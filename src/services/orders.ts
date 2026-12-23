@@ -1,3 +1,4 @@
+import { currentCampaign } from '@/lib/directCampaign';
 import { supabase } from '@/integrations/supabase/client';
 import { CartItem } from '@/contexts/CartContext';
 
@@ -77,6 +78,7 @@ interface CreateOrderData {
 
 export async function createOrder(data: CreateOrderData) {
   const insertData = {
+    direct_campaign: currentCampaign(),
     customer_name: data.senderName,
     customer_phone: data.senderPhone,
     customer_email: data.customerEmail || null,

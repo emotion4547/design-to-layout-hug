@@ -60,6 +60,7 @@ interface OrderItem {
 }
 
 interface Order {
+  direct_campaign?: string | null;
   id: string;
   customer_name: string;
   customer_phone: string;
@@ -447,6 +448,9 @@ const AdminOrders = () => {
               </div>
 
               {/* Comment */}
+              {selectedOrder.direct_campaign && (
+                <p className="text-sm">Метка Яндекс Директа · {selectedOrder.direct_campaign}</p>
+              )}
               {selectedOrder.comment && (
                 <div className="p-4 bg-secondary/50 rounded-lg space-y-2">
                   <h3 className="font-semibold">Комментарий</h3>
