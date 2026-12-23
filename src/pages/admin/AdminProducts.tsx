@@ -333,6 +333,7 @@ const AdminProducts = () => {
         : new Map<string, string[]>();
       let incomplete = 0;
       let unchanged = 0;
+      let externalPhotos = 0;
 
       // Справочник категорий по имени — чтобы не перебирать список на каждой строке.
       const byName = new Map(
@@ -344,7 +345,10 @@ const AdminProducts = () => {
           ? products?.find(p => p.id === item.id)
           : byUid.get(item.tildaUid);
         const source = galleries.get(item.tildaUid);
-        if (item.tildaUid && !source?.length && !item.images.length) incomplete++;
+        if (item.tildaUid && !source?.length && !item.images.length) {
+          incomplete++;
+          if (existing) continue;
+        }
         const urls = productGallery(item.image_url, [...(source ?? []), ...item.images]);
         const hash = source?.length ? await galleryHash(urls) : undefined;
         if (hash && existing?.tilda_gallery_hash === hash) {
@@ -364,11 +368,12 @@ const AdminProducts = () => {
         const gallery = existing && item.tildaUid
           ? productGallery(existing.image_url, [...previous, ...photos])
           : photos.length ? photos : previous;
-        const external = photos.some(url => url.startsWith('https://static.tildacdn.com/'));
+        const external = photos.filter(url => url.startsWith('https://static.tildacdn.com/'));
+        externalPhotos += external.length;
         const imageFields = {
           image_url: gallery[0] || '/placeholder.svg',
           images: gallery,
-          tilda_gallery_hash: external ? null : hash,
+          tilda_gallery_hash: external.length ? null : hash,
         };
         for (const url of photos) {
           if (!previous.includes(url) && canHaveVariants(url) && await makeVariantsQuietly(url)) lightened++;
@@ -445,7 +450,8 @@ const AdminProducts = () => {
       
       const parts = [`Создано: ${created}`, `обновлено: ${updated}`];
       if (unchanged) parts.push(`без изменений: ${unchanged}`);
-      if (incomplete) parts.push(`галереи Tilda недоступны у ${incomplete} товаров, использованы фото из файла`);
+      if (incomplete) parts.push(`у ${incomplete} товаров нет галереи Tilda. Старые фото сохранены, для новых взяты фото из файла`);
+      if (externalPhotos) parts.push(`осталось на Tilda: ${externalPhotos} фото. Повторите импорт для переноса`);
       if (errors) parts.push(`ошибок: ${errors}`);
       if (skipped.length) parts.push(`пропущено строк: ${skipped.length}`);
       if (newCategories.length) parts.push(`новых категорий: ${newCategories.join(', ')}`);
@@ -455,7 +461,7 @@ const AdminProducts = () => {
       // Тихо потерянные строки — худший исход импорта, пишем их в консоль.
       if (skipped.length) console.warn('Пропущенные строки:', skipped);
 
-      toast({ title: 'Импорт завершён', description: parts.join(', ') });
+      toast({ title: 'Импорт завершён', description: parts.join(', '), variant: errors || incomplete || externalPhotos ? 'destructive' : 'default' });
     } catch (err) {
       console.error('Import error:', err);
       toast({ title: 'Ошибка импорта файла', variant: 'destructive' });

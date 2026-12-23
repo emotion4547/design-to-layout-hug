@@ -44,6 +44,35 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// В CSV раздела «Цветы» Tilda отдаёт только обложку. Полный список снимков
+// доступен в публичном каталоге. Покупатели читают только наше хранилище.
+async function loadTildaGalleries() {
+  const galleries = new Map<string, string[]>();
+  const url = new URL('https://store.tildacdn.com/api/getproductslist/');
+  url.searchParams.set('storepartuid', '425337629232');
+  url.searchParams.set('recid', '3596866001');
+  url.searchParams.set('size', '50');
+  let page = 1;
+  while (page) {
+    url.searchParams.set('slice', String(page));
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Каталог Tilda недоступен');
+    const data = await response.json();
+    for (const row of data.products) {
+      const photos = typeof row.gallery === 'string' ? JSON.parse(row.gallery) : row.gallery;
+      if (!Array.isArray(photos)) continue;
+      const urls = photos.map((photo: { img: string }) => photo.img).filter((src: string) =>
+        typeof src === 'string' && /^https:\/\/static\.tildacdn\.com\//i.test(src)
+      );
+      galleries.set(String(row.uid), [...new Set<string>(urls)]);
+    }
+    const next = Number(data.nextslice);
+    if (!next || next <= page || galleries.size >= Number(data.total)) break;
+    page = next;
+  }
+  return galleries;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
@@ -75,7 +104,11 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (!role) return json({ error: "нужны права администратора" }, 403);
 
-    const { url, productId } = await req.json();
+    const { action, url, productId } = await req.json();
+    if (action === "tilda-galleries") {
+      const galleries = await loadTildaGalleries();
+      return json({ galleries: Object.fromEntries(galleries) });
+    }
     if (!url || typeof url !== "string") return json({ error: "не передан url" }, 400);
 
     // Уже у нас — второй раз не качаем.
